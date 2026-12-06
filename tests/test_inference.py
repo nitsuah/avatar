@@ -17,8 +17,10 @@ class MockTorch:
     class Generator:
         def __init__(self, device):
             self.device = device
+            self._seed = None
 
         def manual_seed(self, seed):
+            self._seed = seed
             return self
 
     @staticmethod
@@ -158,6 +160,8 @@ def test_generate_image_with_seed():
     # Verify pipe was called with generator seeded to 42
     call_kwargs = mock_pipe.call_args[1]
     assert call_kwargs['generator'] is not None
+    # Verify manual_seed was called with the expected seed
+    assert call_kwargs['generator']._seed == 42
     # generator.device may be a string or torch.device; just verify it's not None
     assert call_kwargs['generator'].device is not None
 

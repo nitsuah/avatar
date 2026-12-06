@@ -70,7 +70,6 @@ def generate_image(
     height: int = 512,
     width: int = 512,
     seed: Optional[int] = None,
-    device: str = "cuda",
 ) -> List[Image.Image]:
     """
     Generate images using a loaded DreamBooth pipeline.
@@ -85,16 +84,15 @@ def generate_image(
         height: Output image height in pixels.
         width: Output image width in pixels.
         seed: Random seed for reproducibility (None = random).
-        device: Device for generator ("cuda" or "cpu").
 
     Returns:
         List of generated PIL Images.
     """
     generator = None
     if seed is not None:
-        generator = torch.Generator(device=device).manual_seed(seed)
+        generator = torch.Generator(device=pipe.device).manual_seed(seed)
 
-    with torch.autocast(device), torch.inference_mode():
+    with torch.autocast(pipe.device), torch.inference_mode():
         output = pipe(
             prompt=prompt,
             negative_prompt=negative_prompt,
