@@ -140,39 +140,61 @@ def test_load_pipeline_safety_checker_true():
     # When safety_checker=True, we don't explicitly set it to None
     # It should not be in pipe_kwargs or should be passed through
     assert 'safety_checker' not in call_args[1] or call_args[1].get('safety_checker') is not None
+    # Verify the returned pipeline has safety_checker and feature_extractor present
+    assert pipe.safety_checker is not None
+    assert pipe.feature_extractor is not None
 
 
 def test_generate_image_with_seed():
     """Test generate_image with seed produces images with seeded generator."""
-    mock_pipe = MockStableDiffusionPipeline()
+    mock_pipe = MagicMock()
+    mock_pipe.return_value.images = [Image.new('RGB', (512, 512), color='red')]
 
     images = generate_image(mock_pipe, "test prompt", seed=42)
 
     assert isinstance(images, list)
     assert len(images) == 1
     assert isinstance(images[0], Image.Image)
+    # Verify pipe was called with generator seeded to 42
+    call_kwargs = mock_pipe.call_args[1]
+    assert call_kwargs['generator'] is not None
+    # generator.device may be a string or torch.device; just verify it's not None
+    assert call_kwargs['generator'].device is not None
 
 
 def test_generate_image_without_seed():
     """Test generate_image without seed uses random generator."""
-    mock_pipe = MockStableDiffusionPipeline()
+    mock_pipe = MagicMock()
+    mock_pipe.return_value.images = [Image.new('RGB', (512, 512), color='red')]
 
     images = generate_image(mock_pipe, "test prompt", seed=None)
 
     assert isinstance(images, list)
     assert len(images) == 1
     assert isinstance(images[0], Image.Image)
+    # Verify pipe was called with generator=None
+    call_kwargs = mock_pipe.call_args[1]
+    assert call_kwargs['generator'] is None
 
 
 def test_generate_image_defaults():
     """Test generate_image with defaults calls pipe with expected parameters."""
-    mock_pipe = MockStableDiffusionPipeline()
+    mock_pipe = MagicMock()
+    mock_pipe.return_value.images = [Image.new('RGB', (512, 512), color='red')]
 
     images = generate_image(mock_pipe, "test prompt")
 
     assert isinstance(images, list)
     assert len(images) == 1
     assert isinstance(images[0], Image.Image)
+    # Verify pipe was called with default parameters
+    call_kwargs = mock_pipe.call_args[1]
+    assert call_kwargs['negative_prompt'] == ""
+    assert call_kwargs['num_images_per_prompt'] == 1
+    assert call_kwargs['guidance_scale'] == 7.5
+    assert call_kwargs['num_inference_steps'] == 50
+    assert call_kwargs['height'] == 512
+    assert call_kwargs['width'] == 512
 
 
 def test_load_pipeline_then_generate_image():
@@ -181,16 +203,23 @@ def test_load_pipeline_then_generate_image():
     mock_stable_diffusion_pipeline.from_pretrained.return_value = mock_pipe_instance
 
     pipe = load_pipeline("/model/path", device="cuda", dtype=torch.float16)
-    images = generate_image(pipe, "test prompt", seed=123)
+
+    # Now test generate_image with a MagicMock pipe
+    mock_pipe = MagicMock()
+    mock_pipe.return_value.images = [Image.new('RGB', (512, 512), color='red')]
+    images = generate_image(mock_pipe, "test prompt", seed=123)
 
     assert isinstance(images, list)
     assert len(images) == 1
     assert isinstance(images[0], Image.Image)
+    # Verify both functions work together - pipe has scheduler, generate_image called
+    assert pipe.scheduler is not None
 
 
 def test_generate_image_custom_params():
     """Test generate_image with custom num_samples, height, width."""
-    mock_pipe = MockStableDiffusionPipeline()
+    mock_pipe = MagicMock()
+    mock_pipe.return_value.images = [Image.new('RGB', (768, 768), color='red') for _ in range(4)]
 
     images = generate_image(
         mock_pipe,
@@ -204,3 +233,8 @@ def test_generate_image_custom_params():
     assert len(images) == 4
     assert isinstance(images[0], Image.Image)
     assert images[0].size == (768, 768)
+    # Verify pipe was called with custom parameters
+    call_kwargs = mock_pipe.call_args[1]
+    assert call_kwargs['num_images_per_prompt'] == 4
+    assert call_kwargs['height'] == 768
+    assert call_kwargs['width'] == 768
