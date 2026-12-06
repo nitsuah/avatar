@@ -92,7 +92,8 @@ def generate_image(
     if seed is not None:
         generator = torch.Generator(device=pipe.device).manual_seed(seed)
 
-    with torch.autocast(pipe.device), torch.inference_mode():
+    device = pipe.device
+    with torch.autocast(device), torch.inference_mode():
         output = pipe(
             prompt=prompt,
             negative_prompt=negative_prompt,

@@ -151,6 +151,7 @@ def test_generate_image_with_seed():
     """Test generate_image with seed produces images with seeded generator."""
     mock_pipe = MagicMock()
     mock_pipe.return_value.images = [Image.new('RGB', (512, 512), color='red')]
+    mock_pipe.device = "cpu"
 
     images = generate_image(mock_pipe, "test prompt", seed=42)
 
@@ -170,6 +171,7 @@ def test_generate_image_without_seed():
     """Test generate_image without seed uses random generator."""
     mock_pipe = MagicMock()
     mock_pipe.return_value.images = [Image.new('RGB', (512, 512), color='red')]
+    mock_pipe.device = "cpu"
 
     images = generate_image(mock_pipe, "test prompt", seed=None)
 
@@ -185,6 +187,7 @@ def test_generate_image_defaults():
     """Test generate_image with defaults calls pipe with expected parameters."""
     mock_pipe = MagicMock()
     mock_pipe.return_value.images = [Image.new('RGB', (512, 512), color='red')]
+    mock_pipe.device = "cpu"
 
     images = generate_image(mock_pipe, "test prompt")
 
@@ -211,6 +214,7 @@ def test_load_pipeline_then_generate_image():
     # Now test generate_image with a MagicMock pipe
     mock_pipe = MagicMock()
     mock_pipe.return_value.images = [Image.new('RGB', (512, 512), color='red')]
+    mock_pipe.device = "cpu"
     images = generate_image(mock_pipe, "test prompt", seed=123)
 
     assert isinstance(images, list)
@@ -224,6 +228,7 @@ def test_generate_image_custom_params():
     """Test generate_image with custom num_samples, height, width."""
     mock_pipe = MagicMock()
     mock_pipe.return_value.images = [Image.new('RGB', (768, 768), color='red') for _ in range(4)]
+    mock_pipe.device = "cpu"
 
     images = generate_image(
         mock_pipe,
