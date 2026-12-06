@@ -5,13 +5,14 @@ Provides pipeline loading and image generation functions for web UI integration.
 import torch
 from diffusers import StableDiffusionPipeline, DDIMScheduler
 from PIL import Image
-from typing import List, Optional, Union
+from contextlib import nullcontext
+from typing import List, Optional
 
 
 def load_pipeline(
     model_path: str,
     device: str = "cuda",
-    dtype: torch.dtype = torch.float16,
+    dtype: Optional[torch.dtype] = None,
     safety_checker: Optional[bool] = None,
 ) -> StableDiffusionPipeline:
     """
@@ -26,6 +27,9 @@ def load_pipeline(
     Returns:
         Loaded StableDiffusionPipeline ready for inference.
     """
+    if dtype is None:
+        dtype = torch.float16 if device == "cuda" else torch.float32
+
     scheduler = DDIMScheduler(
         beta_start=0.00085,
         beta_end=0.012,
@@ -92,8 +96,9 @@ def generate_image(
     if seed is not None:
         generator = torch.Generator(device=pipe.device).manual_seed(seed)
 
-    device = pipe.device
-    with torch.autocast(device), torch.inference_mode():
+    device_type = getattr(pipe.device, "type", str(pipe.device))
+    autocast_context = torch.autocast(device_type) if device_type == "cuda" else nullcontext()
+    with autocast_context, torch.inference_mode():
         output = pipe(
             prompt=prompt,
             negative_prompt=negative_prompt,
