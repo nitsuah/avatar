@@ -21,7 +21,7 @@ def load_pipeline(
     Args:
         model_path: Path to trained model directory (diffusers format) or .ckpt file.
         device: Device to load pipeline on ("cuda" or "cpu").
-        dtype: Torch dtype for model weights (default: float16 for VRAM efficiency).
+        dtype: Torch dtype for model weights (float16 on CUDA, float32 on CPU by default).
         safety_checker: If True, keep safety checker; if False, disable it; if None, disable for speed.
 
     Returns:
@@ -96,7 +96,7 @@ def generate_image(
     if seed is not None:
         generator = torch.Generator(device=pipe.device).manual_seed(seed)
 
-    device_type = getattr(pipe.device, "type", str(pipe.device))
+    device_type = getattr(pipe.device, "type", str(pipe.device)).split(":")[0]
     autocast_context = torch.autocast(device_type) if device_type == "cuda" else nullcontext()
     with autocast_context, torch.inference_mode():
         output = pipe(
