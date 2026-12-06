@@ -1,0 +1,109 @@
+"""
+Inference utilities for DreamBooth-trained Stable Diffusion models.
+Provides pipeline loading and image generation functions for web UI integration.
+"""
+import torch
+from diffusers import StableDiffusionPipeline, DDIMScheduler
+from PIL import Image
+from typing import List, Optional, Union
+
+
+def load_pipeline(
+    model_path: str,
+    device: str = "cuda",
+    dtype: torch.dtype = torch.float16,
+    safety_checker: Optional[bool] = None,
+) -> StableDiffusionPipeline:
+    """
+    Load a DreamBooth-trained Stable Diffusion pipeline.
+
+    Args:
+        model_path: Path to trained model directory (diffusers format) or .ckpt file.
+        device: Device to load pipeline on ("cuda" or "cpu").
+        dtype: Torch dtype for model weights (default: float16 for VRAM efficiency).
+        safety_checker: If True, keep safety checker; if False, disable it; if None, disable for speed.
+
+    Returns:
+        Loaded StableDiffusionPipeline ready for inference.
+    """
+    scheduler = DDIMScheduler(
+        beta_start=0.00085,
+        beta_end=0.012,
+        beta_schedule="scaled_linear",
+        clip_sample=False,
+        set_alpha_to_one=False,
+    )
+
+    pipe_kwargs = {
+        "scheduler": scheduler,
+        "torch_dtype": dtype,
+    }
+
+    if safety_checker is False or safety_checker is None:
+        pipe_kwargs["safety_checker"] = None
+        pipe_kwargs["feature_extractor"] = None
+
+    if model_path.endswith(".ckpt"):
+        # Single-file checkpoint — use from_single_file
+        pipe = StableDiffusionPipeline.from_single_file(
+            model_path,
+            **pipe_kwargs,
+        )
+    else:
+        # Diffusers folder format
+        pipe = StableDiffusionPipeline.from_pretrained(
+            model_path,
+            **pipe_kwargs,
+        )
+
+    pipe = pipe.to(device)
+    return pipe
+
+
+def generate_image(
+    pipe: StableDiffusionPipeline,
+    prompt: str,
+    negative_prompt: str = "",
+    num_samples: int = 1,
+    guidance_scale: float = 7.5,
+    num_inference_steps: int = 50,
+    height: int = 512,
+    width: int = 512,
+    seed: Optional[int] = None,
+    device: str = "cuda",
+) -> List[Image.Image]:
+    """
+    Generate images using a loaded DreamBooth pipeline.
+
+    Args:
+        pipe: Pre-loaded StableDiffusionPipeline from load_pipeline().
+        prompt: Text prompt for generation.
+        negative_prompt: Negative prompt to avoid unwanted features.
+        num_samples: Number of images to generate per prompt.
+        guidance_scale: Classifier-free guidance scale.
+        num_inference_steps: Number of denoising steps.
+        height: Output image height in pixels.
+        width: Output image width in pixels.
+        seed: Random seed for reproducibility (None = random).
+        device: Device for generator ("cuda" or "cpu").
+
+    Returns:
+        List of generated PIL Images.
+    """
+    generator = None
+    if seed is not None:
+        generator = torch.Generator(device=device).manual_seed(seed)
+
+    with torch.autocast(device), torch.inference_mode():
+        output = pipe(
+            prompt=prompt,
+            negative_prompt=negative_prompt,
+            num_images_per_prompt=num_samples,
+            num_inference_steps=num_inference_steps,
+            guidance_scale=guidance_scale,
+            height=height,
+            width=width,
+            generator=generator,
+        )
+
+    return output.images
