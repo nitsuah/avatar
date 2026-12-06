@@ -28,7 +28,7 @@ def load_pipeline(
         Loaded StableDiffusionPipeline ready for inference.
     """
     if dtype is None:
-        dtype = torch.float16 if device == "cuda" else torch.float32
+        dtype = torch.float16 if str(device).split(":")[0] == "cuda" else torch.float32
 
     scheduler = DDIMScheduler(
         beta_start=0.00085,
