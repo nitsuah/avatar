@@ -47,7 +47,7 @@ sys.modules['torch'] = MockTorch()
 sys.modules['diffusers'] = mock_diffusers
 
 # Now import after mocking
-from avatar.inference import load_pipeline, generate_image
+from avatar.inference import load_pipeline, generate_image  # noqa: E402
 
 torch = MockTorch()
 mock_stable_diffusion_pipeline = mock_stable_diffusion_pipeline_class
@@ -111,6 +111,18 @@ def test_load_pipeline_cuda_float16():
     assert pipe.device == "cuda"
 
 
+def test_load_pipeline_cpu_default_uses_float32():
+    """CPU inference defaults to float32 when no dtype is supplied."""
+    mock_pipe_instance = MockStableDiffusionPipeline()
+    mock_stable_diffusion_pipeline.from_pretrained.return_value = mock_pipe_instance
+
+    pipe = load_pipeline("/model/path", device="cpu")
+
+    call_args = mock_stable_diffusion_pipeline.from_pretrained.call_args
+    assert call_args[1]["torch_dtype"] == torch.float32
+    assert pipe.device == "cpu"
+
+
 def test_load_pipeline_cpu_float32():
     """Test loading pipeline with cpu and float32."""
     mock_pipe_instance = MockSingleFilePipeline()
@@ -141,7 +153,8 @@ def test_load_pipeline_safety_checker_true():
     call_args = mock_stable_diffusion_pipeline.from_pretrained.call_args
     # When safety_checker=True, we don't explicitly set it to None
     # It should not be in pipe_kwargs or should be passed through
-    assert 'safety_checker' not in call_args[1] or call_args[1].get('safety_checker') is not None
+    assert 'safety_checker' not in call_args[1]
+    assert 'feature_extractor' not in call_args[1]
     # Verify the returned pipeline has safety_checker and feature_extractor present
     assert pipe.safety_checker is not None
     assert pipe.feature_extractor is not None
