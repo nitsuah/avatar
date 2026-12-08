@@ -1,6 +1,7 @@
 """
 Inference utilities for DreamBooth-trained Stable Diffusion models.
-Provides pipeline loading and image generation functions for web UI integration.
+Provides pipeline loading and image generation functions
+for web UI integration.
 """
 import torch
 from diffusers import StableDiffusionPipeline, DDIMScheduler
@@ -19,16 +20,20 @@ def load_pipeline(
     Load a DreamBooth-trained Stable Diffusion pipeline.
 
     Args:
-        model_path: Path to trained model directory (diffusers format) or .ckpt file.
+        model_path: Path to trained model directory (diffusers format)
+            or .ckpt file.
         device: Device to load pipeline on ("cuda" or "cpu").
-        dtype: Torch dtype for model weights (float16 on CUDA, float32 on CPU by default).
-        safety_checker: If True, keep safety checker; if False, disable it; if None, disable for speed.
+        dtype: Torch dtype for model weights (float16 on CUDA,
+            float32 on CPU by default).
+        safety_checker: If True, keep safety checker; if False,
+            disable it; if None, disable for speed.
 
     Returns:
         Loaded StableDiffusionPipeline ready for inference.
     """
     if dtype is None:
-        dtype = torch.float16 if str(device).split(":")[0] == "cuda" else torch.float32
+        device_type = str(device).split(":")[0]
+        dtype = torch.float16 if device_type == "cuda" else torch.float32
 
     scheduler = DDIMScheduler(
         beta_start=0.00085,
@@ -97,7 +102,11 @@ def generate_image(
         generator = torch.Generator(device=pipe.device).manual_seed(seed)
 
     device_type = getattr(pipe.device, "type", str(pipe.device)).split(":")[0]
-    autocast_context = torch.autocast(device_type) if device_type == "cuda" else nullcontext()
+    if device_type == "cuda":
+        autocast_context = torch.autocast(device_type)
+    else:
+        autocast_context = nullcontext()
+
     with autocast_context, torch.inference_mode():
         output = pipe(
             prompt=prompt,
