@@ -24,15 +24,27 @@ class MockTorch:
             self._seed = seed
             return self
 
+    # Track context manager entry for verification (sticky flags)
+    autocast_entered = False
+    inference_mode_entered = False
+
     @staticmethod
     @contextmanager
     def autocast(device):
-        yield
+        MockTorch.autocast_entered = True
+        try:
+            yield
+        finally:
+            pass  # Keep flag true after exit
 
     @staticmethod
     @contextmanager
     def inference_mode():
-        yield
+        MockTorch.inference_mode_entered = True
+        try:
+            yield
+        finally:
+            pass  # Keep flag true after exit
 
 
 # Create mock modules
@@ -53,6 +65,12 @@ from avatar.inference import load_pipeline, generate_image  # noqa: E402
 
 torch = MockTorch()
 mock_stable_diffusion_pipeline = mock_stable_diffusion_pipeline_class
+
+
+def reset_mock_torch():
+    """Reset mock torch context tracking."""
+    MockTorch.autocast_entered = False
+    MockTorch.inference_mode_entered = False
 
 
 class MockStableDiffusionPipeline:
@@ -163,7 +181,8 @@ def test_load_pipeline_cpu_float32():
     assert call_args[1]['torch_dtype'] == torch.float32
     assert call_args[1]['safety_checker'] is None
     assert call_args[1]['feature_extractor'] is None
-    assert call_args[1].get('scheduler') is not None
+    # .ckpt files should NOT get scheduler override
+    assert 'scheduler' not in call_args[1]
 
     assert pipe.scheduler is not None
     assert pipe.device == "cpu"
@@ -303,3 +322,103 @@ def test_generate_image_custom_params():
     assert call_kwargs['num_images_per_prompt'] == 4
     assert call_kwargs['height'] == 768
     assert call_kwargs['width'] == 768
+
+
+def test_generate_image_cuda_uses_autocast_and_inference_mode():
+    """Test generate_image on CUDA enters autocast and inference_mode contexts."""
+    reset_mock_torch()
+    mock_pipe = MagicMock()
+    mock_pipe.return_value.images = [Image.new('RGB', (512, 512), color='red')]
+    mock_pipe.device = "cuda"
+
+    images = generate_image(mock_pipe, "test prompt")
+
+    assert isinstance(images, list)
+    assert len(images) == 1
+    # Verify contexts were entered
+    assert MockTorch.autocast_entered, "torch.autocast context not entered"
+    assert MockTorch.inference_mode_entered, "torch.inference_mode context not entered"
+
+
+def test_generate_image_cpu_uses_inference_mode_only():
+    """Test generate_image on CPU uses inference_mode but not autocast."""
+    reset_mock_torch()
+    mock_pipe = MagicMock()
+    mock_pipe.return_value.images = [Image.new('RGB', (512, 512), color='red')]
+    mock_pipe.device = "cpu"
+
+    images = generate_image(mock_pipe, "test prompt")
+
+    assert isinstance(images, list)
+    assert len(images) == 1
+    # CPU should use inference_mode but not autocast
+    assert not MockTorch.autocast_entered, "torch.autocast should not be entered on CPU"
+    assert MockTorch.inference_mode_entered, "torch.inference_mode context not entered on CPU"
+
+
+def test_load_pipeline_ckpt_preserves_scheduler():
+    """Test .ckpt files do not get hardcoded DDIMScheduler override."""
+    mock_pipe_instance = MockSingleFilePipeline()
+    mock_pipe_instance.scheduler = MagicMock()  # Original scheduler from checkpoint
+    mock_stable_diffusion_pipeline.from_single_file.return_value = (
+        mock_pipe_instance
+    )
+
+    pipe = load_pipeline(
+        "/model/path.ckpt",
+        device="cpu",
+        dtype=torch.float32,
+    )
+
+    call_args = mock_stable_diffusion_pipeline.from_single_file.call_args
+    # Scheduler should NOT be in pipe_kwargs for .ckpt files
+    assert 'scheduler' not in call_args[1], "DDIMScheduler should not override .ckpt scheduler"
+    # Pipeline should retain original scheduler
+    assert pipe.scheduler is not None
+
+
+def test_load_pipeline_diffusers_applies_ddim_scheduler():
+    """Test diffusers folder format gets DDIM scheduler applied."""
+    mock_pipe_instance = MockStableDiffusionPipeline()
+    mock_stable_diffusion_pipeline.from_pretrained.return_value = (
+        mock_pipe_instance
+    )
+
+    pipe = load_pipeline(
+        "/model/path",
+        device="cpu",
+        dtype=torch.float32,
+    )
+
+    call_args = mock_stable_diffusion_pipeline.from_pretrained.call_args
+    # Scheduler should be in pipe_kwargs for diffusers format
+    assert 'scheduler' in call_args[1], "DDIMScheduler should be applied to diffusers format"
+    assert pipe.scheduler is not None
+
+
+def test_load_pipeline_safety_checker_true_verifies_real_behavior():
+    """Test safety_checker=True verifies the real loading preserves safety checker."""
+    # Create a mock that simulates real behavior: from_pretrained returns
+    # a pipeline that HAS safety_checker by default (like real model loading)
+    mock_pipe_instance = MockStableDiffusionPipeline()
+    # Real from_pretrained would return a pipeline with safety_checker populated
+    # unless we explicitly pass safety_checker=None
+    mock_pipe_instance.safety_checker = MagicMock(name="real_safety_checker")
+    mock_pipe_instance.feature_extractor = MagicMock(name="real_feature_extractor")
+    mock_stable_diffusion_pipeline.from_pretrained.return_value = (
+        mock_pipe_instance
+    )
+
+    pipe = load_pipeline(
+        "/model/path",
+        safety_checker=True
+    )
+
+    call_args = mock_stable_diffusion_pipeline.from_pretrained.call_args
+    # With safety_checker=True, we don't pass safety_checker=None, so
+    # the real model loading should preserve the safety_checker
+    assert 'safety_checker' not in call_args[1]
+    assert 'feature_extractor' not in call_args[1]
+    # Verify returned pipeline has safety_checker and feature_extractor
+    assert pipe.safety_checker is not None, "safety_checker should be preserved"
+    assert pipe.feature_extractor is not None, "feature_extractor should be preserved"

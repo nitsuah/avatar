@@ -35,16 +35,7 @@ def load_pipeline(
         device_type = str(device).split(":")[0]
         dtype = torch.float16 if device_type == "cuda" else torch.float32
 
-    scheduler = DDIMScheduler(
-        beta_start=0.00085,
-        beta_end=0.012,
-        beta_schedule="scaled_linear",
-        clip_sample=False,
-        set_alpha_to_one=False,
-    )
-
     pipe_kwargs = {
-        "scheduler": scheduler,
         "torch_dtype": dtype,
     }
 
@@ -53,13 +44,22 @@ def load_pipeline(
         pipe_kwargs["feature_extractor"] = None
 
     if model_path.endswith(".ckpt"):
-        # Single-file checkpoint — use from_single_file
+        # Single-file checkpoint — use from_single_file.
+        # Do NOT override scheduler: preserve the one from the checkpoint.
         pipe = StableDiffusionPipeline.from_single_file(
             model_path,
             **pipe_kwargs,
         )
     else:
-        # Diffusers folder format
+        # Diffusers folder format — apply default DDIM scheduler for consistency.
+        scheduler = DDIMScheduler(
+            beta_start=0.00085,
+            beta_end=0.012,
+            beta_schedule="scaled_linear",
+            clip_sample=False,
+            set_alpha_to_one=False,
+        )
+        pipe_kwargs["scheduler"] = scheduler
         pipe = StableDiffusionPipeline.from_pretrained(
             model_path,
             **pipe_kwargs,
