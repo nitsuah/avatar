@@ -30,22 +30,28 @@ def load_pipeline(
     if dtype is None:
         dtype = torch.float16 if str(device).split(":")[0] == "cuda" else torch.float32
 
-    scheduler = DDIMScheduler(
-        beta_start=0.00085,
-        beta_end=0.012,
-        beta_schedule="scaled_linear",
-        clip_sample=False,
-        set_alpha_to_one=False,
-    )
+    # For .ckpt files, don't force DDIMScheduler - preserve checkpoint's original scheduler
+    is_ckpt = model_path.endswith(".ckpt")
 
     pipe_kwargs = {
-        "scheduler": scheduler,
         "torch_dtype": dtype,
     }
 
     if safety_checker is False or safety_checker is None:
         pipe_kwargs["safety_checker"] = None
         pipe_kwargs["feature_extractor"] = None
+
+    # Only add DDIMScheduler for diffusers folder format, not for .ckpt files
+    # .ckpt files preserve their original scheduler
+    if not is_ckpt:
+        scheduler = DDIMScheduler(
+            beta_start=0.00085,
+            beta_end=0.012,
+            beta_schedule="scaled_linear",
+            clip_sample=False,
+            set_alpha_to_one=False,
+        )
+        pipe_kwargs["scheduler"] = scheduler
 
     if model_path.endswith(".ckpt"):
         # Single-file checkpoint — use from_single_file
