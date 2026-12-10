@@ -50,9 +50,10 @@ def load_pipeline(
         device: Device to load pipeline on ("cuda" or "cpu").
         dtype: Torch dtype for model weights (float16 on CUDA, float32 on
             CPU by default).
-        safety_checker: If True, keep safety checker (for .ckpt files it is
-            loaded explicitly from CompVis/stable-diffusion-safety-checker);
-            if False, disable it; if None, disable for speed.
+        safety_checker: Screening is OFF by default. If True, keep the
+            safety checker (for .ckpt files it is loaded explicitly from
+            CompVis/stable-diffusion-safety-checker); if False or None (the
+            default), disable it for speed. Pass True to screen outputs.
         scheduler: Optional diffusers scheduler instance to use instead of
             the default. When None, diffusers folders get a DDIMScheduler and
             .ckpt files use the scheduler selected by from_single_file. When

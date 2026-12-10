@@ -437,7 +437,14 @@ def test_generate_image_custom_params():
     mock_pipe.device = "cpu"
 
     images = generate_image(
-        mock_pipe, "prompt", num_samples=4, height=768, width=768
+        mock_pipe,
+        "a portrait of sks person",
+        negative_prompt="blurry, low quality",
+        num_samples=4,
+        guidance_scale=9.0,
+        num_inference_steps=30,
+        height=768,
+        width=768,
     )
 
     assert isinstance(images, list)
@@ -449,6 +456,15 @@ def test_generate_image_custom_params():
     assert call_kwargs['num_images_per_prompt'] == 4
     assert call_kwargs['height'] == 768
     assert call_kwargs['width'] == 768
+    call_prompt = (
+        mock_pipe.call_args[0][0]
+        if mock_pipe.call_args[0]
+        else call_kwargs['prompt']
+    )
+    assert call_prompt == "a portrait of sks person"
+    assert call_kwargs['negative_prompt'] == "blurry, low quality"
+    assert call_kwargs['guidance_scale'] == 9.0
+    assert call_kwargs['num_inference_steps'] == 30
 
 
 def test_generate_image_verifies_autocast_and_inference_mode_cuda():
