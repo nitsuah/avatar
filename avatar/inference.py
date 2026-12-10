@@ -9,6 +9,20 @@ from contextlib import nullcontext
 from typing import Any, List, Optional
 
 
+SAFETY_CHECKER_REPO = "CompVis/stable-diffusion-safety-checker"
+
+
+def _load_safety_checker_components(dtype: torch.dtype) -> dict:
+    """Load the SD safety checker and its CLIP image processor for single-file checkpoints."""
+    from diffusers.pipelines.stable_diffusion.safety_checker import StableDiffusionSafetyChecker
+    from transformers import CLIPImageProcessor
+
+    return {
+        "safety_checker": StableDiffusionSafetyChecker.from_pretrained(SAFETY_CHECKER_REPO, torch_dtype=dtype),
+        "feature_extractor": CLIPImageProcessor.from_pretrained(SAFETY_CHECKER_REPO),
+    }
+
+
 def load_pipeline(
     model_path: str,
     device: str = "cuda",
@@ -23,7 +37,8 @@ def load_pipeline(
         model_path: Path to trained model directory (diffusers format) or .ckpt file.
         device: Device to load pipeline on ("cuda" or "cpu").
         dtype: Torch dtype for model weights (float16 on CUDA, float32 on CPU by default).
-        safety_checker: If True, keep safety checker; if False, disable it; if None, disable for speed.
+        safety_checker: If True, keep safety checker (for .ckpt files it is loaded explicitly from
+            CompVis/stable-diffusion-safety-checker); if False, disable it; if None, disable for speed.
         scheduler: Optional diffusers scheduler instance to use instead of the default. When None,
             diffusers folders get a DDIMScheduler and .ckpt files keep the scheduler stored in the
             checkpoint. When given, it is passed to the loader for both formats.
@@ -58,6 +73,10 @@ def load_pipeline(
         pipe_kwargs["scheduler"] = scheduler
 
     if is_ckpt:
+        if safety_checker is True:
+            # from_single_file does not load the safety checker on its own (it is left as None),
+            # so load it explicitly the same way diffusers' legacy load_safety_checker path did.
+            pipe_kwargs.update(_load_safety_checker_components(dtype))
         # Single-file checkpoint — use from_single_file
         pipe = StableDiffusionPipeline.from_single_file(
             model_path,

@@ -65,11 +65,21 @@ mock_ddim_scheduler = MagicMock()
 mock_diffusers.StableDiffusionPipeline = mock_stable_diffusion_pipeline_class
 mock_diffusers.DDIMScheduler = mock_ddim_scheduler
 
+# Safety checker components loaded explicitly for single-file (.ckpt) checkpoints
+mock_safety_checker_module = MagicMock()
+mock_safety_checker_class = mock_safety_checker_module.StableDiffusionSafetyChecker
+mock_transformers = MagicMock()
+mock_clip_image_processor = mock_transformers.CLIPImageProcessor
+
 # Create MOCK INSTANCE of MockTorch (not the class itself)
 mock_torch_instance = MockTorch()
 
 sys.modules['torch'] = mock_torch_instance
 sys.modules['diffusers'] = mock_diffusers
+sys.modules['diffusers.pipelines'] = mock_diffusers.pipelines
+sys.modules['diffusers.pipelines.stable_diffusion'] = mock_diffusers.pipelines.stable_diffusion
+sys.modules['diffusers.pipelines.stable_diffusion.safety_checker'] = mock_safety_checker_module
+sys.modules['transformers'] = mock_transformers
 
 # Now import after mocking
 from avatar.inference import load_pipeline, generate_image  # noqa: E402
@@ -168,12 +178,20 @@ def test_load_pipeline_cpu_float32():
     assert pipe.device == "cpu"
 
 
-def _fake_loader(*args, **kwargs):
-    """Loader double that mimics diffusers: components default to loaded unless a kwarg overrides them."""
-    pipe = MockStableDiffusionPipeline()
-    pipe.safety_checker = kwargs.get("safety_checker", MagicMock(name="loaded_safety_checker"))
-    pipe.feature_extractor = kwargs.get("feature_extractor", MagicMock(name="loaded_feature_extractor"))
-    return pipe
+def _make_fake_loader(loads_checker_by_default):
+    """Loader double that mimics diffusers.
+
+    from_pretrained loads the safety checker components unless a kwarg overrides them. With
+    diffusers 0.30, from_single_file leaves them as None unless they are passed explicitly.
+    """
+    def _fake_loader(*args, **kwargs):
+        pipe = MockStableDiffusionPipeline()
+        default_checker = MagicMock(name="loaded_safety_checker") if loads_checker_by_default else None
+        default_extractor = MagicMock(name="loaded_feature_extractor") if loads_checker_by_default else None
+        pipe.safety_checker = kwargs.get("safety_checker", default_checker)
+        pipe.feature_extractor = kwargs.get("feature_extractor", default_extractor)
+        return pipe
+    return _fake_loader
 
 
 @pytest.mark.parametrize("model_path, loader_name", [
@@ -182,10 +200,17 @@ def _fake_loader(*args, **kwargs):
 ])
 @pytest.mark.parametrize("safety_checker, keeps_checker", [(True, True), (False, False), (None, False)])
 def test_load_pipeline_safety_checker_kwargs(model_path, loader_name, safety_checker, keeps_checker):
-    """safety_checker=True omits the override kwargs; False/None pass safety_checker=None to the loader."""
+    """safety_checker=True keeps the checker; False/None pass safety_checker=None to the loader.
+
+    For .ckpt files, True must pass explicitly loaded checker components because
+    from_single_file does not load them on its own.
+    """
+    is_ckpt = loader_name == "from_single_file"
     loader = getattr(mock_stable_diffusion_pipeline, loader_name)
     loader.reset_mock()
-    loader.side_effect = _fake_loader
+    mock_safety_checker_class.from_pretrained.reset_mock()
+    mock_clip_image_processor.from_pretrained.reset_mock()
+    loader.side_effect = _make_fake_loader(loads_checker_by_default=not is_ckpt)
     try:
         pipe = load_pipeline(model_path, device="cpu", safety_checker=safety_checker)
     finally:
@@ -193,16 +218,29 @@ def test_load_pipeline_safety_checker_kwargs(model_path, loader_name, safety_che
 
     kwargs = loader.call_args.kwargs
     assert "requires_safety_checker" not in kwargs
-    if keeps_checker:
+    if keeps_checker and is_ckpt:
+        mock_safety_checker_class.from_pretrained.assert_called_once_with(
+            "CompVis/stable-diffusion-safety-checker", torch_dtype=torch.float32
+        )
+        mock_clip_image_processor.from_pretrained.assert_called_once_with("CompVis/stable-diffusion-safety-checker")
+        assert kwargs["safety_checker"] is mock_safety_checker_class.from_pretrained.return_value
+        assert kwargs["feature_extractor"] is mock_clip_image_processor.from_pretrained.return_value
+        assert pipe.safety_checker is mock_safety_checker_class.from_pretrained.return_value
+        assert pipe.feature_extractor is mock_clip_image_processor.from_pretrained.return_value
+    elif keeps_checker:
         assert "safety_checker" not in kwargs
         assert "feature_extractor" not in kwargs
         assert pipe.safety_checker is not None
         assert pipe.feature_extractor is not None
+        mock_safety_checker_class.from_pretrained.assert_not_called()
+        mock_clip_image_processor.from_pretrained.assert_not_called()
     else:
         assert "safety_checker" in kwargs and kwargs["safety_checker"] is None
         assert "feature_extractor" in kwargs and kwargs["feature_extractor"] is None
         assert pipe.safety_checker is None
         assert pipe.feature_extractor is None
+        mock_safety_checker_class.from_pretrained.assert_not_called()
+        mock_clip_image_processor.from_pretrained.assert_not_called()
 
 
 def test_generate_image_with_seed():
