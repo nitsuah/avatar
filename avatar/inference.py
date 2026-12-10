@@ -1,7 +1,9 @@
 """
 Inference utilities for DreamBooth-trained Stable Diffusion models.
-Provides pipeline loading and image generation functions for web UI integration.
+Provides pipeline loading and image generation functions for web UI
+integration.
 """
+
 import torch
 from diffusers import StableDiffusionPipeline, DDIMScheduler
 from PIL import Image
@@ -13,13 +15,22 @@ SAFETY_CHECKER_REPO = "CompVis/stable-diffusion-safety-checker"
 
 
 def _load_safety_checker_components(dtype: torch.dtype) -> dict:
-    """Load the SD safety checker and its CLIP image processor for single-file checkpoints."""
-    from diffusers.pipelines.stable_diffusion.safety_checker import StableDiffusionSafetyChecker
+    """Load the SD safety checker and CLIP image processor.
+
+    Used for single-file (.ckpt) checkpoints.
+    """
+    from diffusers.pipelines.stable_diffusion.safety_checker import (
+        StableDiffusionSafetyChecker,
+    )
     from transformers import CLIPImageProcessor
 
     return {
-        "safety_checker": StableDiffusionSafetyChecker.from_pretrained(SAFETY_CHECKER_REPO, torch_dtype=dtype),
-        "feature_extractor": CLIPImageProcessor.from_pretrained(SAFETY_CHECKER_REPO),
+        "safety_checker": StableDiffusionSafetyChecker.from_pretrained(
+            SAFETY_CHECKER_REPO, torch_dtype=dtype
+        ),
+        "feature_extractor": CLIPImageProcessor.from_pretrained(
+            SAFETY_CHECKER_REPO
+        ),
     }
 
 
@@ -34,20 +45,28 @@ def load_pipeline(
     Load a DreamBooth-trained Stable Diffusion pipeline.
 
     Args:
-        model_path: Path to trained model directory (diffusers format) or .ckpt file.
+        model_path: Path to trained model directory (diffusers format) or
+            .ckpt file.
         device: Device to load pipeline on ("cuda" or "cpu").
-        dtype: Torch dtype for model weights (float16 on CUDA, float32 on CPU by default).
-        safety_checker: If True, keep safety checker (for .ckpt files it is loaded explicitly from
-            CompVis/stable-diffusion-safety-checker); if False, disable it; if None, disable for speed.
-        scheduler: Optional diffusers scheduler instance to use instead of the default. When None,
-            diffusers folders get a DDIMScheduler and .ckpt files keep the scheduler stored in the
-            checkpoint. When given, it is passed to the loader for both formats.
+        dtype: Torch dtype for model weights (float16 on CUDA, float32 on
+            CPU by default).
+        safety_checker: If True, keep safety checker (for .ckpt files it is
+            loaded explicitly from CompVis/stable-diffusion-safety-checker);
+            if False, disable it; if None, disable for speed.
+        scheduler: Optional diffusers scheduler instance to use instead of
+            the default. When None, diffusers folders get a DDIMScheduler and
+            .ckpt files use the scheduler selected by from_single_file. When
+            given, it explicitly overrides the scheduler for both formats.
 
     Returns:
         Loaded StableDiffusionPipeline ready for inference.
     """
     if dtype is None:
-        dtype = torch.float16 if str(device).split(":")[0] == "cuda" else torch.float32
+        dtype = (
+            torch.float16
+            if str(device).split(":")[0] == "cuda"
+            else torch.float32
+        )
 
     is_ckpt = model_path.endswith(".ckpt")
 
@@ -59,8 +78,9 @@ def load_pipeline(
         pipe_kwargs["safety_checker"] = None
         pipe_kwargs["feature_extractor"] = None
 
-    # An explicit scheduler always wins. Otherwise diffusers folders default to DDIMScheduler,
-    # while .ckpt files keep the scheduler stored in the checkpoint.
+    # An explicit scheduler always wins. Otherwise diffusers folders default
+    # to DDIMScheduler, while .ckpt files use the scheduler selected by
+    # from_single_file.
     if scheduler is None and not is_ckpt:
         scheduler = DDIMScheduler(
             beta_start=0.00085,
@@ -74,8 +94,9 @@ def load_pipeline(
 
     if is_ckpt:
         if safety_checker is True:
-            # from_single_file does not load the safety checker on its own (it is left as None),
-            # so load it explicitly the same way diffusers' legacy load_safety_checker path did.
+            # from_single_file does not load the safety checker on its own
+            # (it is left as None), so load it explicitly the same way
+            # diffusers' legacy load_safety_checker path did.
             pipe_kwargs.update(_load_safety_checker_components(dtype))
         # Single-file checkpoint — use from_single_file
         pipe = StableDiffusionPipeline.from_single_file(
@@ -126,7 +147,9 @@ def generate_image(
         generator = torch.Generator(device=pipe.device).manual_seed(seed)
 
     device_type = getattr(pipe.device, "type", str(pipe.device)).split(":")[0]
-    autocast_context = torch.autocast(device_type) if device_type == "cuda" else nullcontext()
+    autocast_context = (
+        torch.autocast(device_type) if device_type == "cuda" else nullcontext()
+    )
     with autocast_context, torch.inference_mode():
         output = pipe(
             prompt=prompt,

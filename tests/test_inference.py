@@ -1,6 +1,7 @@
 """
 Tests for avatar inference module.
 """
+
 import random
 import sys
 from unittest.mock import patch, MagicMock
@@ -20,7 +21,7 @@ class MockTorch:
     inference_mode_ever_entered = False
 
     class Generator:
-        """Deterministic stand-in for torch.Generator: same seed -> same draws."""
+        """Deterministic torch.Generator stand-in: same seed, same draws."""
 
         def __init__(self, device):
             self.device = device
@@ -29,7 +30,8 @@ class MockTorch:
 
         def manual_seed(self, seed):
             self._seed = seed
-            self._rng = random.Random(seed)  # noqa: S311 - test PRNG, not crypto
+            # Test PRNG, not crypto.
+            self._rng = random.Random(seed)  # noqa: S311
             return self
 
         def draw(self):
@@ -61,13 +63,17 @@ mock_diffusers = MagicMock()
 mock_stable_diffusion_pipeline_class = MagicMock()
 mock_ddim_scheduler = MagicMock()
 
-# Set the class on the diffusers module so "from diffusers import StableDiffusionPipeline" works
+# Set the class on the diffusers module so that
+# "from diffusers import StableDiffusionPipeline" works
 mock_diffusers.StableDiffusionPipeline = mock_stable_diffusion_pipeline_class
 mock_diffusers.DDIMScheduler = mock_ddim_scheduler
 
-# Safety checker components loaded explicitly for single-file (.ckpt) checkpoints
+# Safety checker components loaded explicitly for single-file (.ckpt)
+# checkpoints
 mock_safety_checker_module = MagicMock()
-mock_safety_checker_class = mock_safety_checker_module.StableDiffusionSafetyChecker
+mock_safety_checker_class = (
+    mock_safety_checker_module.StableDiffusionSafetyChecker
+)
 mock_transformers = MagicMock()
 mock_clip_image_processor = mock_transformers.CLIPImageProcessor
 
@@ -77,8 +83,12 @@ mock_torch_instance = MockTorch()
 sys.modules['torch'] = mock_torch_instance
 sys.modules['diffusers'] = mock_diffusers
 sys.modules['diffusers.pipelines'] = mock_diffusers.pipelines
-sys.modules['diffusers.pipelines.stable_diffusion'] = mock_diffusers.pipelines.stable_diffusion
-sys.modules['diffusers.pipelines.stable_diffusion.safety_checker'] = mock_safety_checker_module
+sys.modules['diffusers.pipelines.stable_diffusion'] = (
+    mock_diffusers.pipelines.stable_diffusion
+)
+sys.modules['diffusers.pipelines.stable_diffusion.safety_checker'] = (
+    mock_safety_checker_module
+)
 sys.modules['transformers'] = mock_transformers
 
 # Now import after mocking
@@ -105,8 +115,14 @@ class MockStableDiffusionPipeline:
     def __call__(self, **kwargs):
         self.calls.append(kwargs)
         mock_output = MagicMock()
-        mock_output.images = [Image.new('RGB', (kwargs.get('width', 512), kwargs.get('height', 512)), color='red')
-                             for _ in range(kwargs.get('num_images_per_prompt', 1))]
+        mock_output.images = [
+            Image.new(
+                'RGB',
+                (kwargs.get('width', 512), kwargs.get('height', 512)),
+                color='red',
+            )
+            for _ in range(kwargs.get('num_images_per_prompt', 1))
+        ]
         return mock_output
 
 
@@ -125,15 +141,23 @@ class MockSingleFilePipeline:
 
     def __call__(self, **kwargs):
         mock_output = MagicMock()
-        mock_output.images = [Image.new('RGB', (kwargs.get('width', 512), kwargs.get('height', 512)), color='blue')
-                             for _ in range(kwargs.get('num_images_per_prompt', 1))]
+        mock_output.images = [
+            Image.new(
+                'RGB',
+                (kwargs.get('width', 512), kwargs.get('height', 512)),
+                color='blue',
+            )
+            for _ in range(kwargs.get('num_images_per_prompt', 1))
+        ]
         return mock_output
 
 
 def test_load_pipeline_cuda_float16():
     """Test loading pipeline with cuda and float16."""
     mock_pipe_instance = MockStableDiffusionPipeline()
-    mock_stable_diffusion_pipeline.from_pretrained.return_value = mock_pipe_instance
+    mock_stable_diffusion_pipeline.from_pretrained.return_value = (
+        mock_pipe_instance
+    )
 
     pipe = load_pipeline("/model/path", device="cuda", dtype=torch.float16)
 
@@ -151,7 +175,9 @@ def test_load_pipeline_cuda_float16():
 def test_load_pipeline_cpu_default_uses_float32():
     """CPU inference defaults to float32 when no dtype is supplied."""
     mock_pipe_instance = MockStableDiffusionPipeline()
-    mock_stable_diffusion_pipeline.from_pretrained.return_value = mock_pipe_instance
+    mock_stable_diffusion_pipeline.from_pretrained.return_value = (
+        mock_pipe_instance
+    )
 
     pipe = load_pipeline("/model/path", device="cpu")
 
@@ -163,7 +189,9 @@ def test_load_pipeline_cpu_default_uses_float32():
 def test_load_pipeline_cpu_float32():
     """Test loading pipeline with cpu and float32."""
     mock_pipe_instance = MockSingleFilePipeline()
-    mock_stable_diffusion_pipeline.from_single_file.return_value = mock_pipe_instance
+    mock_stable_diffusion_pipeline.from_single_file.return_value = (
+        mock_pipe_instance
+    )
 
     pipe = load_pipeline("/model/path.ckpt", device="cpu", dtype=torch.float32)
 
@@ -172,8 +200,11 @@ def test_load_pipeline_cpu_float32():
     assert call_args[1]['torch_dtype'] == torch.float32
     assert call_args[1]['safety_checker'] is None
     assert call_args[1]['feature_extractor'] is None
-    # For .ckpt files, scheduler should NOT be overridden (preserve checkpoint's scheduler)
-    assert 'scheduler' not in call_args[1], "scheduler should NOT be overridden for .ckpt files"
+    # For .ckpt files, scheduler should NOT be overridden (from_single_file
+    # selects it)
+    assert (
+        'scheduler' not in call_args[1]
+    ), "scheduler should NOT be overridden for .ckpt files"
     assert pipe.scheduler is not None
     assert pipe.device == "cpu"
 
@@ -181,28 +212,50 @@ def test_load_pipeline_cpu_float32():
 def _make_fake_loader(loads_checker_by_default):
     """Loader double that mimics diffusers.
 
-    from_pretrained loads the safety checker components unless a kwarg overrides them. With
-    diffusers 0.30, from_single_file leaves them as None unless they are passed explicitly.
+    from_pretrained loads the safety checker components unless a kwarg
+    overrides them. With diffusers 0.30, from_single_file leaves them as
+    None unless they are passed explicitly.
     """
+
     def _fake_loader(*args, **kwargs):
         pipe = MockStableDiffusionPipeline()
-        default_checker = MagicMock(name="loaded_safety_checker") if loads_checker_by_default else None
-        default_extractor = MagicMock(name="loaded_feature_extractor") if loads_checker_by_default else None
+        default_checker = (
+            MagicMock(name="loaded_safety_checker")
+            if loads_checker_by_default
+            else None
+        )
+        default_extractor = (
+            MagicMock(name="loaded_feature_extractor")
+            if loads_checker_by_default
+            else None
+        )
         pipe.safety_checker = kwargs.get("safety_checker", default_checker)
-        pipe.feature_extractor = kwargs.get("feature_extractor", default_extractor)
+        pipe.feature_extractor = kwargs.get(
+            "feature_extractor", default_extractor
+        )
         return pipe
+
     return _fake_loader
 
 
-@pytest.mark.parametrize("model_path, loader_name", [
-    ("/model/path", "from_pretrained"),
-    ("/model/path.ckpt", "from_single_file"),
-])
-@pytest.mark.parametrize("safety_checker, keeps_checker", [(True, True), (False, False), (None, False)])
-def test_load_pipeline_safety_checker_kwargs(model_path, loader_name, safety_checker, keeps_checker):
-    """safety_checker=True keeps the checker; False/None pass safety_checker=None to the loader.
+@pytest.mark.parametrize(
+    "model_path, loader_name",
+    [
+        ("/model/path", "from_pretrained"),
+        ("/model/path.ckpt", "from_single_file"),
+    ],
+)
+@pytest.mark.parametrize(
+    "safety_checker, keeps_checker",
+    [(True, True), (False, False), (None, False)],
+)
+def test_load_pipeline_safety_checker_kwargs(
+    model_path, loader_name, safety_checker, keeps_checker
+):
+    """safety_checker=True keeps the checker; False/None pass None.
 
-    For .ckpt files, True must pass explicitly loaded checker components because
+    False/None pass safety_checker=None to the loader. For .ckpt files, True
+    must pass explicitly loaded checker components because
     from_single_file does not load them on its own.
     """
     is_ckpt = loader_name == "from_single_file"
@@ -210,9 +263,13 @@ def test_load_pipeline_safety_checker_kwargs(model_path, loader_name, safety_che
     loader.reset_mock()
     mock_safety_checker_class.from_pretrained.reset_mock()
     mock_clip_image_processor.from_pretrained.reset_mock()
-    loader.side_effect = _make_fake_loader(loads_checker_by_default=not is_ckpt)
+    loader.side_effect = _make_fake_loader(
+        loads_checker_by_default=not is_ckpt
+    )
     try:
-        pipe = load_pipeline(model_path, device="cpu", safety_checker=safety_checker)
+        pipe = load_pipeline(
+            model_path, device="cpu", safety_checker=safety_checker
+        )
     finally:
         loader.side_effect = None
 
@@ -220,13 +277,28 @@ def test_load_pipeline_safety_checker_kwargs(model_path, loader_name, safety_che
     assert "requires_safety_checker" not in kwargs
     if keeps_checker and is_ckpt:
         mock_safety_checker_class.from_pretrained.assert_called_once_with(
-            "CompVis/stable-diffusion-safety-checker", torch_dtype=torch.float32
+            "CompVis/stable-diffusion-safety-checker",
+            torch_dtype=torch.float32,
         )
-        mock_clip_image_processor.from_pretrained.assert_called_once_with("CompVis/stable-diffusion-safety-checker")
-        assert kwargs["safety_checker"] is mock_safety_checker_class.from_pretrained.return_value
-        assert kwargs["feature_extractor"] is mock_clip_image_processor.from_pretrained.return_value
-        assert pipe.safety_checker is mock_safety_checker_class.from_pretrained.return_value
-        assert pipe.feature_extractor is mock_clip_image_processor.from_pretrained.return_value
+        mock_clip_image_processor.from_pretrained.assert_called_once_with(
+            "CompVis/stable-diffusion-safety-checker"
+        )
+        assert (
+            kwargs["safety_checker"]
+            is mock_safety_checker_class.from_pretrained.return_value
+        )
+        assert (
+            kwargs["feature_extractor"]
+            is mock_clip_image_processor.from_pretrained.return_value
+        )
+        assert (
+            pipe.safety_checker
+            is mock_safety_checker_class.from_pretrained.return_value
+        )
+        assert (
+            pipe.feature_extractor
+            is mock_clip_image_processor.from_pretrained.return_value
+        )
     elif keeps_checker:
         assert "safety_checker" not in kwargs
         assert "feature_extractor" not in kwargs
@@ -236,7 +308,10 @@ def test_load_pipeline_safety_checker_kwargs(model_path, loader_name, safety_che
         mock_clip_image_processor.from_pretrained.assert_not_called()
     else:
         assert "safety_checker" in kwargs and kwargs["safety_checker"] is None
-        assert "feature_extractor" in kwargs and kwargs["feature_extractor"] is None
+        assert (
+            "feature_extractor" in kwargs
+            and kwargs["feature_extractor"] is None
+        )
         assert pipe.safety_checker is None
         assert pipe.feature_extractor is None
         mock_safety_checker_class.from_pretrained.assert_not_called()
@@ -259,12 +334,13 @@ def test_generate_image_with_seed():
     assert call_kwargs['generator'] is not None
     # Verify manual_seed was called with the expected seed
     assert call_kwargs['generator']._seed == 42
-    # generator.device may be a string or torch.device; just verify it's not None
+    # generator.device may be a string or torch.device; just verify it's
+    # not None
     assert call_kwargs['generator'].device == 'cpu'
 
 
 class _DrawingPipe:
-    """Pipeline double whose output depends on draws from the supplied generator."""
+    """Pipeline double whose output depends on the supplied generator."""
 
     device = "cpu"
 
@@ -277,7 +353,10 @@ class _DrawingPipe:
 
 
 def test_generate_image_same_seed_reproducible():
-    """Same seed gives identical draws across separate generate_image calls; a different seed differs."""
+    """Same seed gives identical draws across generate_image calls.
+
+    A different seed gives different draws.
+    """
     pipe = _DrawingPipe()
     generate_image(pipe, "prompt", seed=1234)
     first = pipe.last_draws
@@ -307,7 +386,7 @@ def test_generate_image_without_seed():
 
 
 def test_generate_image_defaults():
-    """Test generate_image with defaults calls pipe with expected parameters."""
+    """Test generate_image with defaults calls pipe with expected params."""
     mock_pipe = MagicMock()
     mock_pipe.return_value.images = [Image.new('RGB', (512, 512), color='red')]
     mock_pipe.device = "cpu"
@@ -328,9 +407,11 @@ def test_generate_image_defaults():
 
 
 def test_load_pipeline_then_generate_image():
-    """Test end-to-end: load_pipeline then generate_image with mocked pipeline."""
+    """Test end-to-end: load_pipeline then generate_image with a mock."""
     mock_pipe_instance = MockStableDiffusionPipeline()
-    mock_stable_diffusion_pipeline.from_pretrained.return_value = mock_pipe_instance
+    mock_stable_diffusion_pipeline.from_pretrained.return_value = (
+        mock_pipe_instance
+    )
 
     pipe = load_pipeline("/model/path", device="cuda", dtype=torch.float16)
     images = generate_image(pipe, "test prompt", seed=123)
@@ -338,7 +419,8 @@ def test_load_pipeline_then_generate_image():
     assert isinstance(images, list)
     assert len(images) == 1
     assert isinstance(images[0], Image.Image)
-    # generate_image ran on the loaded pipeline, with a generator on its device and the requested seed
+    # generate_image ran on the loaded pipeline, with a generator on its
+    # device and the requested seed
     assert len(pipe.calls) == 1
     generator = pipe.calls[0]["generator"]
     assert generator.device == "cuda"
@@ -349,15 +431,13 @@ def test_load_pipeline_then_generate_image():
 def test_generate_image_custom_params():
     """Test generate_image with custom num_samples, height, width."""
     mock_pipe = MagicMock()
-    mock_pipe.return_value.images = [Image.new('RGB', (768, 768), color='red') for _ in range(4)]
+    mock_pipe.return_value.images = [
+        Image.new('RGB', (768, 768), color='red') for _ in range(4)
+    ]
     mock_pipe.device = "cpu"
 
     images = generate_image(
-        mock_pipe,
-        "prompt",
-        num_samples=4,
-        height=768,
-        width=768
+        mock_pipe, "prompt", num_samples=4, height=768, width=768
     )
 
     assert isinstance(images, list)
@@ -372,8 +452,9 @@ def test_generate_image_custom_params():
 
 
 def test_generate_image_verifies_autocast_and_inference_mode_cuda():
-    """Test that generate_image enters autocast and inference_mode contexts on CUDA."""
-    # Reset tracking flags (use ever_entered flags which persist after context exits)
+    """Test that generate_image enters autocast and inference_mode on CUDA."""
+    # Reset tracking flags (use ever_entered flags, which persist after
+    # context exits)
     MockTorch.autocast_ever_entered = False
     MockTorch.inference_mode_ever_entered = False
 
@@ -389,13 +470,18 @@ def test_generate_image_verifies_autocast_and_inference_mode_cuda():
     generate_image(mock_pipe, "test prompt")
 
     # Verify both context managers were entered (use ever_entered flags)
-    assert MockTorch.autocast_ever_entered, "torch.autocast should be entered for CUDA"
-    assert MockTorch.inference_mode_ever_entered, "torch.inference_mode should be entered"
+    assert (
+        MockTorch.autocast_ever_entered
+    ), "torch.autocast should be entered for CUDA"
+    assert (
+        MockTorch.inference_mode_ever_entered
+    ), "torch.inference_mode should be entered"
 
 
 def test_generate_image_verifies_inference_mode_cpu():
     """Test that generate_image enters inference_mode (not autocast) on CPU."""
-    # Reset tracking flags (use ever_entered flags which persist after context exits)
+    # Reset tracking flags (use ever_entered flags, which persist after
+    # context exits)
     MockTorch.autocast_ever_entered = False
     MockTorch.inference_mode_ever_entered = False
 
@@ -411,35 +497,60 @@ def test_generate_image_verifies_inference_mode_cpu():
     generate_image(mock_pipe, "test prompt")
 
     # Verify inference_mode entered but not autocast (use ever_entered flags)
-    assert MockTorch.inference_mode_ever_entered, "torch.inference_mode should be entered for CPU"
-    assert not MockTorch.autocast_ever_entered, "torch.autocast should NOT be entered for CPU"
+    assert (
+        MockTorch.inference_mode_ever_entered
+    ), "torch.inference_mode should be entered for CPU"
+    assert (
+        not MockTorch.autocast_ever_entered
+    ), "torch.autocast should NOT be entered for CPU"
 
 
 def test_load_pipeline_ckpt_preserves_original_scheduler():
-    """Test that .ckpt files preserve the checkpoint's original scheduler (no DDIMScheduler override)."""
+    """Test that .ckpt files get no DDIMScheduler override.
+
+    The scheduler selected by from_single_file is used.
+    """
     mock_pipe_instance = MockSingleFilePipeline()
-    mock_pipe_instance.scheduler = MagicMock()  # Original scheduler from checkpoint
-    mock_stable_diffusion_pipeline.from_single_file.return_value = mock_pipe_instance
+    mock_pipe_instance.scheduler = (
+        MagicMock()
+    )  # Original scheduler from checkpoint
+    mock_stable_diffusion_pipeline.from_single_file.return_value = (
+        mock_pipe_instance
+    )
 
     pipe = load_pipeline("/model/path.ckpt", device="cpu", dtype=torch.float32)
 
     call_args = mock_stable_diffusion_pipeline.from_single_file.call_args
-    # For .ckpt files, scheduler should NOT be in pipe_kwargs (preserve checkpoint's scheduler)
-    assert 'scheduler' not in call_args[1], "scheduler should NOT be overridden for .ckpt files"
+    # For .ckpt files, scheduler should NOT be in pipe_kwargs
+    # (from_single_file selects it)
+    assert (
+        'scheduler' not in call_args[1]
+    ), "scheduler should NOT be overridden for .ckpt files"
     # Verify the pipeline uses the original scheduler from the checkpoint
-    assert pipe.scheduler is not None, "Pipeline should have the checkpoint's original scheduler"
+    assert (
+        pipe.scheduler is not None
+    ), "Pipeline should have the checkpoint's original scheduler"
 
 
-@pytest.mark.parametrize("device, expected_autocast", [("cuda:0", "cuda"), ("cpu", None)])
-def test_generate_image_enters_patched_autocast_and_inference_mode(device, expected_autocast):
-    """Patch torch.autocast/inference_mode and assert generate_image enters them with the right device_type."""
+@pytest.mark.parametrize(
+    "device, expected_autocast", [("cuda:0", "cuda"), ("cpu", None)]
+)
+def test_generate_image_enters_patched_autocast_and_inference_mode(
+    device, expected_autocast
+):
+    """Patch torch.autocast/inference_mode and check generate_image.
+
+    generate_image must enter them with the right device_type.
+    """
     autocast = MagicMock(name="autocast")
     inference_mode = MagicMock(name="inference_mode")
     pipe = MagicMock()
     pipe.device = device
     pipe.return_value.images = [Image.new('RGB', (8, 8))]
 
-    with patch.object(torch, "autocast", autocast), patch.object(torch, "inference_mode", inference_mode):
+    with patch.object(torch, "autocast", autocast), patch.object(
+        torch, "inference_mode", inference_mode
+    ):
         generate_image(pipe, "prompt")
 
     inference_mode.assert_called_once_with()
@@ -454,12 +565,17 @@ def test_generate_image_enters_patched_autocast_and_inference_mode(device, expec
     pipe.assert_called_once()
 
 
-@pytest.mark.parametrize("model_path, loader_name", [
-    ("/model/path", "from_pretrained"),
-    ("/model/path.ckpt", "from_single_file"),
-])
-def test_load_pipeline_custom_scheduler_is_passed_to_loader(model_path, loader_name):
-    """An explicit scheduler overrides the default for both diffusers folders and .ckpt files."""
+@pytest.mark.parametrize(
+    "model_path, loader_name",
+    [
+        ("/model/path", "from_pretrained"),
+        ("/model/path.ckpt", "from_single_file"),
+    ],
+)
+def test_load_pipeline_custom_scheduler_is_passed_to_loader(
+    model_path, loader_name
+):
+    """An explicit scheduler overrides the default for folders and .ckpt."""
     loader = getattr(mock_stable_diffusion_pipeline, loader_name)
     loader.reset_mock()
     loader.return_value = MockStableDiffusionPipeline()
@@ -471,9 +587,11 @@ def test_load_pipeline_custom_scheduler_is_passed_to_loader(model_path, loader_n
 
 
 def test_load_pipeline_default_scheduler_is_ddim_for_folders():
-    """Without a scheduler argument, diffusers folders still get the DDIMScheduler default."""
+    """Without a scheduler argument, diffusers folders get DDIMScheduler."""
     mock_ddim_scheduler.reset_mock()
-    mock_stable_diffusion_pipeline.from_pretrained.return_value = MockStableDiffusionPipeline()
+    mock_stable_diffusion_pipeline.from_pretrained.return_value = (
+        MockStableDiffusionPipeline()
+    )
 
     load_pipeline("/model/path", device="cpu")
 
