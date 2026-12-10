@@ -82,13 +82,11 @@ def load_pipeline(
     # An explicit scheduler always wins. Otherwise diffusers folders default
     # to DDIMScheduler, while .ckpt files use the scheduler selected by
     # from_single_file.
+    # The DDIM default is built from the folder's own scheduler config so
+    # settings such as prediction_type (e.g. v_prediction) are kept.
     if scheduler is None and not is_ckpt:
-        scheduler = DDIMScheduler(
-            beta_start=0.00085,
-            beta_end=0.012,
-            beta_schedule="scaled_linear",
-            clip_sample=False,
-            set_alpha_to_one=False,
+        scheduler = DDIMScheduler.from_pretrained(
+            model_path, subfolder="scheduler"
         )
     if scheduler is not None:
         pipe_kwargs["scheduler"] = scheduler

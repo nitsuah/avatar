@@ -603,7 +603,11 @@ def test_load_pipeline_custom_scheduler_is_passed_to_loader(
 
 
 def test_load_pipeline_default_scheduler_is_ddim_for_folders():
-    """Without a scheduler argument, diffusers folders get DDIMScheduler."""
+    """Without a scheduler argument, diffusers folders get DDIMScheduler.
+
+    It is built from the folder's scheduler config so prediction_type
+    (e.g. v_prediction) is preserved, not from hardcoded defaults.
+    """
     mock_ddim_scheduler.reset_mock()
     mock_stable_diffusion_pipeline.from_pretrained.return_value = (
         MockStableDiffusionPipeline()
@@ -611,6 +615,11 @@ def test_load_pipeline_default_scheduler_is_ddim_for_folders():
 
     load_pipeline("/model/path", device="cpu")
 
-    mock_ddim_scheduler.assert_called_once()
+    mock_ddim_scheduler.from_pretrained.assert_called_once_with(
+        "/model/path", subfolder="scheduler"
+    )
+    mock_ddim_scheduler.assert_not_called()
     kwargs = mock_stable_diffusion_pipeline.from_pretrained.call_args.kwargs
-    assert kwargs["scheduler"] is mock_ddim_scheduler.return_value
+    assert (
+        kwargs["scheduler"] is mock_ddim_scheduler.from_pretrained.return_value
+    )
