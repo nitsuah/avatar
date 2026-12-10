@@ -108,6 +108,17 @@ def load_pipeline(
             model_path,
             **pipe_kwargs,
         )
+        # A folder can record null safety components (e.g. one saved after
+        # loading with screening off). When screening was requested, fill in
+        # whatever is missing and keep components that are already present.
+        if safety_checker is True and (
+            getattr(pipe, "safety_checker", None) is None
+            or getattr(pipe, "feature_extractor", None) is None
+        ):
+            components = _load_safety_checker_components(dtype)
+            for name, component in components.items():
+                if getattr(pipe, name, None) is None:
+                    setattr(pipe, name, component)
 
     pipe = pipe.to(device)
     return pipe

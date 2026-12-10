@@ -623,3 +623,33 @@ def test_load_pipeline_default_scheduler_is_ddim_for_folders():
     assert (
         kwargs["scheduler"] is mock_ddim_scheduler.from_pretrained.return_value
     )
+
+
+@pytest.mark.parametrize("has_checker", [False, True])
+def test_load_pipeline_folder_with_null_safety_components(has_checker):
+    """safety_checker=True fills null folder components, keeps present ones."""
+    mock_safety_checker_class.from_pretrained.reset_mock()
+    mock_clip_image_processor.from_pretrained.reset_mock()
+    existing = MagicMock(name="existing_checker")
+
+    def _loader(*args, **kwargs):
+        pipe = MockStableDiffusionPipeline()
+        pipe.safety_checker = existing if has_checker else None
+        pipe.feature_extractor = None
+        return pipe
+
+    mock_stable_diffusion_pipeline.from_pretrained.side_effect = _loader
+    try:
+        pipe = load_pipeline("/model/path", device="cpu", safety_checker=True)
+    finally:
+        mock_stable_diffusion_pipeline.from_pretrained.side_effect = None
+
+    loaded = mock_safety_checker_class.from_pretrained.return_value
+    if has_checker:
+        assert pipe.safety_checker is existing
+    else:
+        assert pipe.safety_checker is loaded
+    assert (
+        pipe.feature_extractor
+        is mock_clip_image_processor.from_pretrained.return_value
+    )
