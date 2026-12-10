@@ -6,7 +6,7 @@ import torch
 from diffusers import StableDiffusionPipeline, DDIMScheduler
 from PIL import Image
 from contextlib import nullcontext
-from typing import List, Optional
+from typing import Any, List, Optional
 
 
 def load_pipeline(
@@ -14,6 +14,7 @@ def load_pipeline(
     device: str = "cuda",
     dtype: Optional[torch.dtype] = None,
     safety_checker: Optional[bool] = None,
+    scheduler: Optional[Any] = None,
 ) -> StableDiffusionPipeline:
     """
     Load a DreamBooth-trained Stable Diffusion pipeline.
@@ -23,6 +24,9 @@ def load_pipeline(
         device: Device to load pipeline on ("cuda" or "cpu").
         dtype: Torch dtype for model weights (float16 on CUDA, float32 on CPU by default).
         safety_checker: If True, keep safety checker; if False, disable it; if None, disable for speed.
+        scheduler: Optional diffusers scheduler instance to use instead of the default. When None,
+            diffusers folders get a DDIMScheduler and .ckpt files keep the scheduler stored in the
+            checkpoint. When given, it is passed to the loader for both formats.
 
     Returns:
         Loaded StableDiffusionPipeline ready for inference.
@@ -30,7 +34,6 @@ def load_pipeline(
     if dtype is None:
         dtype = torch.float16 if str(device).split(":")[0] == "cuda" else torch.float32
 
-    # For .ckpt files, don't force DDIMScheduler - preserve checkpoint's original scheduler
     is_ckpt = model_path.endswith(".ckpt")
 
     pipe_kwargs = {
@@ -41,9 +44,9 @@ def load_pipeline(
         pipe_kwargs["safety_checker"] = None
         pipe_kwargs["feature_extractor"] = None
 
-    # Only add DDIMScheduler for diffusers folder format, not for .ckpt files
-    # .ckpt files preserve their original scheduler
-    if not is_ckpt:
+    # An explicit scheduler always wins. Otherwise diffusers folders default to DDIMScheduler,
+    # while .ckpt files keep the scheduler stored in the checkpoint.
+    if scheduler is None and not is_ckpt:
         scheduler = DDIMScheduler(
             beta_start=0.00085,
             beta_end=0.012,
@@ -51,9 +54,10 @@ def load_pipeline(
             clip_sample=False,
             set_alpha_to_one=False,
         )
+    if scheduler is not None:
         pipe_kwargs["scheduler"] = scheduler
 
-    if model_path.endswith(".ckpt"):
+    if is_ckpt:
         # Single-file checkpoint — use from_single_file
         pipe = StableDiffusionPipeline.from_single_file(
             model_path,
