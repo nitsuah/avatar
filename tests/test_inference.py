@@ -505,7 +505,7 @@ def test_generate_image_verifies_inference_mode_cpu():
     ), "torch.autocast should NOT be entered for CPU"
 
 
-def test_load_pipeline_ckpt_preserves_original_scheduler():
+def test_load_pipeline_ckpt_keeps_from_single_file_scheduler():
     """Test that .ckpt files get no DDIMScheduler override.
 
     The scheduler selected by from_single_file is used.
@@ -513,7 +513,7 @@ def test_load_pipeline_ckpt_preserves_original_scheduler():
     mock_pipe_instance = MockSingleFilePipeline()
     mock_pipe_instance.scheduler = (
         MagicMock()
-    )  # Original scheduler from checkpoint
+    )  # Scheduler selected by from_single_file
     mock_stable_diffusion_pipeline.from_single_file.return_value = (
         mock_pipe_instance
     )
@@ -526,10 +526,10 @@ def test_load_pipeline_ckpt_preserves_original_scheduler():
     assert (
         'scheduler' not in call_args[1]
     ), "scheduler should NOT be overridden for .ckpt files"
-    # Verify the pipeline uses the original scheduler from the checkpoint
+    # Verify the pipeline keeps the scheduler selected by from_single_file
     assert (
         pipe.scheduler is not None
-    ), "Pipeline should have the checkpoint's original scheduler"
+    ), "Pipeline should keep the scheduler selected by from_single_file"
 
 
 @pytest.mark.parametrize(
