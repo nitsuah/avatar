@@ -2,6 +2,7 @@
 Tests for avatar inference module.
 """
 
+import json
 import random
 import sys
 from unittest.mock import patch, MagicMock
@@ -626,21 +627,39 @@ def test_load_pipeline_default_scheduler_is_ddim_for_folders():
 
 
 @pytest.mark.parametrize("has_checker", [False, True])
-def test_load_pipeline_folder_with_null_safety_components(has_checker):
+def test_load_pipeline_folder_with_null_safety_components(
+    has_checker, tmp_path
+):
     """safety_checker=True fills null folder components, keeps present ones."""
     mock_safety_checker_class.from_pretrained.reset_mock()
     mock_clip_image_processor.from_pretrained.reset_mock()
     existing = MagicMock(name="existing_checker")
+    checker_entry = (
+        ["stable_diffusion", "StableDiffusionSafetyChecker"]
+        if has_checker
+        else [None, None]
+    )
+    (tmp_path / "model_index.json").write_text(
+        json.dumps(
+            {
+                "safety_checker": checker_entry,
+                "feature_extractor": [None, None],
+            }
+        )
+    )
 
     def _loader(*args, **kwargs):
+        # Like diffusers 0.30: a kept checker needs a feature extractor.
+        if has_checker and kwargs.get("feature_extractor") is None:
+            raise ValueError("feature_extractor required with safety_checker")
         pipe = MockStableDiffusionPipeline()
         pipe.safety_checker = existing if has_checker else None
-        pipe.feature_extractor = None
+        pipe.feature_extractor = kwargs.get("feature_extractor")
         return pipe
 
     mock_stable_diffusion_pipeline.from_pretrained.side_effect = _loader
     try:
-        pipe = load_pipeline("/model/path", device="cpu", safety_checker=True)
+        pipe = load_pipeline(str(tmp_path), device="cpu", safety_checker=True)
     finally:
         mock_stable_diffusion_pipeline.from_pretrained.side_effect = None
 

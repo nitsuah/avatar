@@ -4,6 +4,9 @@ Provides pipeline loading and image generation functions for web UI
 integration.
 """
 
+import json
+import os
+
 import torch
 from diffusers import StableDiffusionPipeline, DDIMScheduler
 from PIL import Image
@@ -31,6 +34,26 @@ def _load_safety_checker_components(dtype: torch.dtype) -> dict:
         "feature_extractor": CLIPImageProcessor.from_pretrained(
             SAFETY_CHECKER_REPO
         ),
+    }
+
+
+def _folder_null_components(model_path: str) -> set:
+    """Safety components a local diffusers folder records as null.
+
+    Reads model_index.json; returns an empty set when it is not a local
+    folder (e.g. a Hub repo id) or the file cannot be read.
+    """
+    index = os.path.join(model_path, "model_index.json")
+    try:
+        with open(index, encoding="utf-8") as fh:
+            config = json.load(fh)
+    except (OSError, ValueError):
+        return set()
+    return {
+        name
+        for name in ("safety_checker", "feature_extractor")
+        if not isinstance(config.get(name), list)
+        or any(part is None for part in config[name])
     }
 
 
@@ -103,7 +126,17 @@ def load_pipeline(
             **pipe_kwargs,
         )
     else:
-        # Diffusers folder format
+        # Diffusers folder format. Diffusers rejects a folder that keeps its
+        # checker but records a null feature_extractor, so when screening is
+        # requested pass a feature extractor in before construction.
+        if (
+            safety_checker is True
+            and "feature_extractor" in _folder_null_components(model_path)
+        ):
+            from transformers import CLIPImageProcessor
+
+            extractor = CLIPImageProcessor.from_pretrained(SAFETY_CHECKER_REPO)
+            pipe_kwargs["feature_extractor"] = extractor
         pipe = StableDiffusionPipeline.from_pretrained(
             model_path,
             **pipe_kwargs,
