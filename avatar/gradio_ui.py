@@ -39,7 +39,7 @@ def create_gradio_app(model_path: str, device: str = "cuda") -> gr.Blocks:
                 num_inference_steps=steps,
                 height=height,
                 width=width,
-                seed=seed if seed >= 0 else None,
+                seed=seed if seed is not None and seed >= 0 else None,
             )
         except Exception as e:
             # gr.Image treats a returned string as a file path, so surface the

@@ -127,6 +127,27 @@ def test_seed_negative_one_passes_none():
         assert result == "test_image"
 
 
+def test_seed_cleared_passes_none():
+    with patch('avatar.gradio_ui.AvatarGenerator') as mock_gen_class:
+        mock_generator = MagicMock()
+        mock_generator.generate.return_value = "test_image"
+        mock_gen_class.return_value = mock_generator
+
+        setup_mocks()
+        create_gradio_app("/model/path")
+
+        click_call = mock_gr_button.return_value.click.call_args
+        generate_fn = click_call.kwargs.get('fn') if click_call else None
+
+        assert generate_fn is not None, "Click handler function not found"
+
+        result = generate_fn("prompt", "neg", 7.5, 50, 512, 512, None)
+        mock_generator.generate.assert_called_once()
+        args, kwargs = mock_generator.generate.call_args
+        assert kwargs.get('seed') is None
+        assert result == "test_image"
+
+
 def test_generate_fn_returns_error_on_exception():
     with patch('avatar.gradio_ui.AvatarGenerator') as mock_gen_class:
         mock_generator = MagicMock()
