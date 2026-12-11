@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added `AvatarGenerator`, a managed pipeline wrapper for web UIs, with tests (#81).
+
 - CI: add PR and weekly full-history Semgrep/Gitleaks scans through the pinned shared security workflow.
 
 - CI: add PR and weekly full-history Semgrep/Gitleaks scans through the pinned shared security workflow.
