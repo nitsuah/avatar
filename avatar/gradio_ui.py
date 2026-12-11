@@ -42,7 +42,9 @@ def create_gradio_app(model_path: str, device: str = "cuda") -> gr.Blocks:
                 seed=seed if seed >= 0 else None,
             )
         except Exception as e:
-            return f"Error: {e}"
+            # gr.Image treats a returned string as a file path, so surface the
+            # failure as a Gradio error instead of an invalid image result.
+            raise gr.Error(f"Generation failed: {e}") from e
 
     with gr.Blocks(title="Avatar Generator") as app:
         gr.Markdown("## Avatar Generator\nGenerate images from your trained DreamBooth model.")
@@ -95,7 +97,11 @@ def main():
     parser = argparse.ArgumentParser(description="Launch Avatar Generator Gradio UI")
     parser.add_argument("model_path", help="Path to trained model directory or .ckpt file")
     parser.add_argument("--device", default="cuda", choices=["cuda", "cpu"], help="Device to run on")
-    parser.add_argument("--host", default="0.0.0.0", help="Host to bind")
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Host to bind (default loopback; pass 0.0.0.0 for network access)",
+    )
     parser.add_argument("--port", type=int, default=7860, help="Port to bind")
     parser.add_argument("--share", action="store_true", help="Create public Gradio link")
     args = parser.parse_args()

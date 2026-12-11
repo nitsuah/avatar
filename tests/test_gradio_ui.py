@@ -7,36 +7,12 @@ from unittest.mock import patch, MagicMock
 import pytest
 
 
-# Mock torch before any imports
-class MockTorch:
-    float16 = "float16"
-    float32 = "float32"
-    dtype = type
+# test_inference installs the torch/diffusers/transformers mocks and imports
+# avatar.inference. Reuse them: a second set would not rebind the names
+# avatar.inference and avatar.ui hold, and breaks the later test modules.
+from test_inference import torch  # noqa: F401
 
-    class Generator:
-        def __init__(self, device):
-            self.device = device
-            self._seed = None
-
-        def manual_seed(self, seed):
-            self._seed = seed
-            return self
-
-
-mock_torch = MockTorch()
-sys.modules['torch'] = mock_torch
-
-# Mock diffusers
-mock_diffusers = MagicMock()
-mock_stable_diffusion_pipeline = MagicMock()
-mock_diffusers.StableDiffusionPipeline = mock_stable_diffusion_pipeline
-sys.modules['diffusers'] = mock_diffusers
-
-# Mock transformers
-mock_transformers = MagicMock()
-sys.modules['transformers'] = mock_transformers
-
-# Mock gradio
+# Always stub gradio: these tests assert on the component constructor calls.
 mock_gradio = MagicMock()
 mock_gr_blocks = MagicMock()
 mock_gr_textbox = MagicMock()
@@ -48,6 +24,11 @@ mock_gr_markdown = MagicMock()
 mock_gr_row = MagicMock()
 mock_gr_column = MagicMock()
 
+
+class FakeGradioError(Exception):
+    """Stand-in for gr.Error."""
+
+
 mock_gradio.Blocks = mock_gr_blocks
 mock_gradio.Textbox = mock_gr_textbox
 mock_gradio.Slider = mock_gr_slider
@@ -57,6 +38,7 @@ mock_gradio.Image = mock_gr_image
 mock_gradio.Markdown = mock_gr_markdown
 mock_gradio.Row = mock_gr_row
 mock_gradio.Column = mock_gr_column
+mock_gradio.Error = FakeGradioError
 
 sys.modules['gradio'] = mock_gradio
 
@@ -159,12 +141,21 @@ def test_generate_fn_returns_error_on_exception():
 
         assert generate_fn is not None, "Click handler function not found"
 
-        result = generate_fn("prompt", "neg", 7.5, 50, 512, 512, 42)
-        assert result == "Error: CUDA OOM"
+        with pytest.raises(FakeGradioError, match="CUDA OOM"):
+            generate_fn("prompt", "neg", 7.5, 50, 512, 512, 42)
 
 
 def test_main_calls_launch_with_correct_args():
     with patch('sys.argv', ['prog', '/model/path', '--device', 'cpu', '--port', '7860']):
+        with patch('avatar.gradio_ui.create_gradio_app') as mock_create:
+            mock_app = MagicMock()
+            mock_create.return_value = mock_app
+            main()
+            mock_app.launch.assert_called_once_with(server_name="127.0.0.1", server_port=7860, share=False)
+
+
+def test_main_host_override_binds_all_interfaces():
+    with patch('sys.argv', ['prog', '/model/path', '--host', '0.0.0.0']):
         with patch('avatar.gradio_ui.create_gradio_app') as mock_create:
             mock_app = MagicMock()
             mock_create.return_value = mock_app
@@ -178,7 +169,7 @@ def test_main_with_share_calls_launch_share():
             mock_app = MagicMock()
             mock_create.return_value = mock_app
             main()
-            mock_app.launch.assert_called_once_with(server_name="0.0.0.0", server_port=7860, share=True)
+            mock_app.launch.assert_called_once_with(server_name="127.0.0.1", server_port=7860, share=True)
 
 
 def test_device_parameter_passed():
