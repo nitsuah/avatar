@@ -2,196 +2,30 @@
 Tests for avatar UI module.
 """
 
-import json
-import random
-import sys
-from unittest.mock import patch, MagicMock
-from contextlib import contextmanager
+from unittest.mock import MagicMock
+
 from PIL import Image
 import pytest
 
-
-# Mock torch and diffusers before importing avatar.ui
-class MockTorch:
-    float16 = "float16"
-    float32 = "float32"
-    dtype = type  # For type annotation torch.dtype
-    autocast_entered = False
-    inference_mode_entered = False
-    autocast_ever_entered = False
-    inference_mode_ever_entered = False
-    cuda_available = True
-
-    class Generator:
-        """Deterministic torch.Generator stand-in: same seed, same draws."""
-
-        def __init__(self, device):
-            self.device = device
-            self._seed = None
-            self._rng = random.Random()  # noqa: S311 - test PRNG, not crypto
-
-        def manual_seed(self, seed):
-            self._seed = seed
-            # Test PRNG, not crypto.
-            self._rng = random.Random(seed)  # noqa: S311
-            return self
-
-        def draw(self):
-            return self._rng.random()
-
-    class Cuda:
-        @staticmethod
-        def is_available():
-            return MockTorch.cuda_available
-
-        @staticmethod
-        def empty_cache():
-            pass
-
-    cuda = Cuda()
-
-    @staticmethod
-    @contextmanager
-    def autocast(device):
-        MockTorch.autocast_entered = True
-        MockTorch.autocast_ever_entered = True
-        try:
-            yield
-        finally:
-            MockTorch.autocast_entered = False
-
-    @staticmethod
-    @contextmanager
-    def inference_mode():
-        MockTorch.inference_mode_entered = True
-        MockTorch.inference_mode_ever_entered = True
-        try:
-            yield
-        finally:
-            MockTorch.inference_mode_entered = False
-
-
-# Create mock modules
-mock_diffusers = MagicMock()
-mock_stable_diffusion_pipeline_class = MagicMock()
-mock_ddim_scheduler = MagicMock()
-
-# Set the class on the diffusers module so that
-# "from diffusers import StableDiffusionPipeline" works
-mock_diffusers.StableDiffusionPipeline = mock_stable_diffusion_pipeline_class
-mock_diffusers.DDIMScheduler = mock_ddim_scheduler
-
-# Safety checker components loaded explicitly for single-file (.ckpt)
-# checkpoints
-mock_safety_checker_module = MagicMock()
-mock_safety_checker_class = (
-    mock_safety_checker_module.StableDiffusionSafetyChecker
+# test_inference installs the torch/diffusers mocks and imports avatar.inference.
+# Reuse them: a second set would not rebind the names avatar.inference holds.
+from test_inference import (
+    MockStableDiffusionPipeline,
+    _make_fake_loader,
+    mock_clip_image_processor,
+    mock_safety_checker_class,
+    mock_stable_diffusion_pipeline,
+    torch,
 )
-mock_transformers = MagicMock()
-mock_clip_image_processor = mock_transformers.CLIPImageProcessor
-
-# Create MOCK INSTANCE of MockTorch (not the class itself)
-mock_torch_instance = MockTorch()
-
-sys.modules['torch'] = mock_torch_instance
-sys.modules['diffusers'] = mock_diffusers
-sys.modules['diffusers.pipelines'] = mock_diffusers.pipelines
-sys.modules['diffusers.pipelines.stable_diffusion'] = (
-    mock_diffusers.pipelines.stable_diffusion
-)
-sys.modules['diffusers.pipelines.stable_diffusion.safety_checker'] = (
-    mock_safety_checker_module
-)
-sys.modules['transformers'] = mock_transformers
-
-# Now import after mocking
-from avatar.ui import AvatarGenerator  # noqa: E402
-
-torch = mock_torch_instance
-mock_stable_diffusion_pipeline = mock_stable_diffusion_pipeline_class
+from avatar.ui import AvatarGenerator
 
 
-class MockStableDiffusionPipeline:
-    """Mock pipeline for testing without loading actual model."""
-
-    def __init__(self):
-        self.scheduler = MagicMock()
-        self.device = "cpu"
-        self.safety_checker = None
-        self.feature_extractor = None
-        self.calls = []
-
-    def to(self, device):
-        self.device = device
-        return self
-
-    def __call__(self, **kwargs):
-        self.calls.append(kwargs)
-        mock_output = MagicMock()
-        mock_output.images = [
-            Image.new(
-                'RGB',
-                (kwargs.get('width', 512), kwargs.get('height', 512)),
-                color='red',
-            )
-            for _ in range(kwargs.get('num_images_per_prompt', 1))
-        ]
-        return mock_output
-
-
-class MockSingleFilePipeline:
-    """Mock pipeline for single file checkpoint testing."""
-
-    def __init__(self):
-        self.scheduler = MagicMock()
-        self.device = "cpu"
-        self.safety_checker = None
-        self.feature_extractor = None
-
-    def to(self, device):
-        self.device = device
-        return self
-
-    def __call__(self, **kwargs):
-        mock_output = MagicMock()
-        mock_output.images = [
-            Image.new(
-                'RGB',
-                (kwargs.get('width', 512), kwargs.get('height', 512)),
-                color='blue',
-            )
-            for _ in range(kwargs.get('num_images_per_prompt', 1))
-        ]
-        return mock_output
-
-
-def _make_fake_loader(loads_checker_by_default):
-    """Loader double that mimics diffusers.
-
-    from_pretrained loads the safety checker components unless a kwarg
-    overrides them. With diffusers 0.30, from_single_file leaves them as
-    None unless they are passed explicitly.
-    """
-
-    def _fake_loader(*args, **kwargs):
-        pipe = MockStableDiffusionPipeline()
-        default_checker = (
-            MagicMock(name="loaded_safety_checker")
-            if loads_checker_by_default
-            else None
-        )
-        default_extractor = (
-            MagicMock(name="loaded_feature_extractor")
-            if loads_checker_by_default
-            else None
-        )
-        pipe.safety_checker = kwargs.get("safety_checker", default_checker)
-        pipe.feature_extractor = kwargs.get(
-            "feature_extractor", default_extractor
-        )
-        return pipe
-
-    return _fake_loader
+@pytest.fixture(autouse=True)
+def cuda_stub(monkeypatch):
+    """AvatarGenerator.unload() asks torch.cuda; the shared torch mock has none."""
+    cuda = MagicMock()
+    cuda.is_available.return_value = False
+    monkeypatch.setattr(torch, "cuda", cuda, raising=False)
 
 
 def test_avatar_generator_generate_returns_pil_image():
