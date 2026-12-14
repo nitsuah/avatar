@@ -8,4 +8,4 @@ accelerate>=0.30,<2
 safetensors>=0.4,<1
 
 # Optional Gradio web UI (python -m avatar.gradio_ui <model_path>).
-gradio>=4.44,<7
+gradio>=6.33.0,<7
