@@ -26,7 +26,17 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install -r config/requirements.txt
+        pip install --no-cache-dir --require-hashes -r config/requirements.lock
+
+    - name: Verify lock file is up to date
+      shell: bash
+      run: |
+        pip install pip-tools==7.5.0
+        pip-compile --generate-hashes --allow-unsafe --strip-extras --quiet --output-file=/tmp/requirements.lock.check config/requirements.txt
+        # Compare package names and versions only (strip hashes, comments, blank lines; sort for order-insensitive compare)
+        grep -E '^[a-zA-Z]' config/requirements.lock | sed 's/\\s*\\\\.*$//' | sort > /tmp/lock1
+        grep -E '^[a-zA-Z]' /tmp/requirements.lock.check | sed 's/\\s*\\\\.*$//' | sort > /tmp/lock2
+        diff -u /tmp/lock1 /tmp/lock2
 
     - name: Lint with flake8
       run: |

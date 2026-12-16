@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - CI: add PR and weekly full-history Semgrep/Gitleaks scans through the pinned shared security workflow.
 
+- Python deps: committed `config/requirements.lock` with SHA-256 hashes for reproducible installs; Dockerfile and CI now install from lock with `--require-hashes` and verify freshness via `pip-compile` diff (#80).
+
 ### Added
 - README now documents how to reproduce the training command with `build_training_command` (#58).
 - CI: pull requests now run the shared risk guard check (`.github/workflows/risk-guard.yml`) (#70).

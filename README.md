@@ -32,6 +32,8 @@ pip install pre-commit && pre-commit install && pre-commit install --hook-type p
 pip install -r config/requirements.txt
 ```
 
+Reproducible installs use `pip install --require-hashes -r config/requirements.lock`, regenerated with `pip-compile --generate-hashes --allow-unsafe --strip-extras --output-file=config/requirements.lock config/requirements.txt`.
+
 **Install the optional inference stack** (PyTorch, Diffusers, Transformers and checkpoint support):
 
 ```bash
