@@ -31,7 +31,7 @@ jobs:
     - name: Verify lock file is up to date
       shell: bash
       run: |
-        pip install pip-tools==7.5.0
+        pip install pip==25.0.1 pip-tools==7.5.0  # pip-tools 7.5.0 needs a pip that still exports stdlib_pkgs
         pip-compile --generate-hashes --allow-unsafe --strip-extras --quiet --output-file=/tmp/requirements.lock.check config/requirements.txt
         # Compare package names and versions only (strip hashes, comments, blank lines; sort for order-insensitive compare)
         grep -E '^[a-zA-Z]' config/requirements.lock | sed -E 's/[[:space:]\\]+$//' | sort > /tmp/lock1
