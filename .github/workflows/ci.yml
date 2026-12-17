@@ -32,6 +32,7 @@ jobs:
       shell: bash
       run: |
         pip install pip==25.0.1 pip-tools==7.5.0  # pip-tools 7.5.0 needs a pip that still exports stdlib_pkgs
+        cp config/requirements.lock /tmp/requirements.lock.check  # seed with the committed pins so unrelated upstream releases do not fail the check
         pip-compile --generate-hashes --allow-unsafe --strip-extras --quiet --output-file=/tmp/requirements.lock.check config/requirements.txt
         # Compare package names and versions only (strip hashes, comments, blank lines; sort for order-insensitive compare)
         grep -E '^[a-zA-Z]' config/requirements.lock | sed -E 's/[[:space:]\\]+$//' | sort > /tmp/lock1
