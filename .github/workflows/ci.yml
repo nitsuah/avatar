@@ -34,8 +34,8 @@ jobs:
         pip install pip-tools==7.5.0
         pip-compile --generate-hashes --allow-unsafe --strip-extras --quiet --output-file=/tmp/requirements.lock.check config/requirements.txt
         # Compare package names and versions only (strip hashes, comments, blank lines; sort for order-insensitive compare)
-        grep -E '^[a-zA-Z]' config/requirements.lock | sed 's/\\s*\\\\.*$//' | sort > /tmp/lock1
-        grep -E '^[a-zA-Z]' /tmp/requirements.lock.check | sed 's/\\s*\\\\.*$//' | sort > /tmp/lock2
+        grep -E '^[a-zA-Z]' config/requirements.lock | sed -E 's/[[:space:]\\]+$//' | sort > /tmp/lock1
+        grep -E '^[a-zA-Z]' /tmp/requirements.lock.check | sed -E 's/[[:space:]\\]+$//' | sort > /tmp/lock2
         diff -u /tmp/lock1 /tmp/lock2
 
     - name: Lint with flake8
