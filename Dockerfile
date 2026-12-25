@@ -19,6 +19,11 @@ COPY . .
 # ---- test stage ----
 FROM base AS test
 ENV PYTHONPATH=/app
+# /app is root-owned, so write coverage data and the pytest cache under /tmp
+ENV COVERAGE_FILE=/tmp/.coverage \
+    PYTEST_ADDOPTS="-o cache_dir=/tmp/.pytest_cache"
+RUN useradd -m appuser
+USER appuser
 CMD ["pytest", "tests/", "-v", "--tb=short"]
 
 # ---- notebook stage ----

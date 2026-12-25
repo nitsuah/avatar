@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- CI: pin GitHub Actions to commit SHAs, add a 7-day Dependabot cooldown, and run the test image as a non-root user with coverage and cache written to `/tmp`.
+
 - Added `AvatarGenerator`, a managed pipeline wrapper for web UIs, with tests (#81).
 
 - Added a Gradio web UI (`python -m avatar.gradio_ui <model_path>`) for single-image avatar generation (#84).
