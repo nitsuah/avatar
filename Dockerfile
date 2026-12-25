@@ -19,6 +19,8 @@ COPY . .
 # ---- test stage ----
 FROM base AS test
 ENV PYTHONPATH=/app
+RUN useradd -m appuser
+USER appuser
 CMD ["pytest", "tests/", "-v", "--tb=short"]
 
 # ---- notebook stage ----
